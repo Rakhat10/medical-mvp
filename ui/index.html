@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Medical Risk — MVP</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; line-height: 1.45; }
+    h1 { margin: 0 0 12px; }
+    label { display:block; margin: 8px 0 4px; font-weight: 600; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; }
+    .row { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .card { border: 1px solid #e5e7eb; padding: 16px; border-radius: 12px; margin-top: 20px; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+    button { margin-top: 16px; padding: 10px 16px; border-radius: 10px; border: 0; background: #111827; color: white; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .muted { color:#6b7280; font-size: 14px; margin-top: 4px; }
+    .err { color:#b91c1c; }
+  </style>
+</head>
+<body>
+  <h1>Medical Risk — MVP</h1>
+  <p class="muted">Введите параметры пациента и нажмите Predict. Пол — только (Вывод не является диагнозом!)<b>man</b>/<b>woman</b>.</p>
+
+  <div class="card">
+    <div class="row">
+      <div><label>Age</label><input id="age" type="number" min="0" max="120" step="1" required></div>
+
+      <!-- Gender: только man / woman -->
+      <div>
+        <label>Gender</label>
+        <select id="gender" required>
+          <option value="" disabled selected>choose…</option>
+          <option value="man">man</option>
+          <option value="woman">woman</option>
+        </select>
+      </div>
+
+      <div><label>Heart rate</label><input id="heart_rate" type="number" min="20" max="250" step="1" required></div>
+      <div><label>Systolic BP</label><input id="systolic_bp" type="number" min="60" max="260" step="1" required></div>
+      <div><label>Diastolic BP</label><input id="diastolic_bp" type="number" min="30" max="200" step="1" required></div>
+      <div><label>Blood sugar</label><input id="blood_sugar" type="number" min="20" max="600" step="0.1" required></div>
+      <div><label>CK-MB</label><input id="ckmb" type="number" min="0" max="100" step="0.01" required></div>
+      <div><label>Troponin</label><input id="troponin" type="number" min="0" max="100" step="0.001" required></div>
+    </div>
+    <button id="send">Predict</button>
+    <div id="hint" class="muted">API: <code id="api-url"></code></div>
+  </div>
+
+  <div id="result" class="card" style="display:none"></div>
+
+  <script>
+    // Укажи адрес API FastAPI. Для локального запуска оставь как есть.
+    const BASE_URL = "http://localhost:8000";
+    document.getElementById('api-url').textContent = BASE_URL + "/predict";
+
+    // Маппинг гендера к int для бэкенда: man -> 1, woman -> 0
+    function genderToInt(g) {
+      if (g === "man") return 1;
+      if (g === "woman") return 0;
+      throw new Error("Invalid gender");
+    }
+
+    // Помощник: читаем и валидируем значение из поля <input type="number">
+    function num(id) {
+      const el = document.getElementById(id);
+      const val = el.value.trim();
+      if (val === "") throw new Error(`Field "${id}" is required`);
+      const n = Number(val);
+      if (!Number.isFinite(n)) throw new Error(`Field "${id}" must be a number`);
+      return n;
+    }
+
+    // Кнопка Predict
+    document.getElementById('send').addEventListener('click', async () => {
+      const btn = document.getElementById('send');
+      const box = document.getElementById('result');
+      box.style.display = 'block';
+      box.textContent = "Predicting…";
+      btn.disabled = true;
+
+      try {
+        const body = {
+          age: num('age'),
+          gender: genderToInt(document.getElementById('gender').value),
+          heart_rate: num('heart_rate'),
+          systolic_bp: num('systolic_bp'),
+          diastolic_bp: num('diastolic_bp'),
+          blood_sugar: num('blood_sugar'),
+          ckmb: num('ckmb'),
+          troponin: num('troponin'),
+        };
+
+        const res = await fetch(`${BASE_URL}/predict`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail || `API error (${res.status})`);
+        }
+
+        const data = await res.json();
+        box.innerHTML = `
+          <b>Result:</b> ${data.label}<br>
+          <b>Probability (High):</b> ${data.prob}<br>
+          <b>Model version:</b> ${data.model_version}<br>
+          ${data.details ? `<b>Details:</b> ${data.details.join(', ')}` : ''}
+        `;
+      } catch (e) {
+        box.innerHTML = `<span class="err"><b>Error:</b> ${e.message}</span>`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
